@@ -1,0 +1,62 @@
+name: Armar app Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Preparar proyecto Android
+        run: npm run android:prepare
+
+      - name: Usar siempre la misma firma (para poder actualizar sin borrar datos)
+        run: |
+          mkdir -p ~/.android
+          cp keystore/debug.keystore ~/.android/debug.keystore
+
+      - name: Armar el APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MedicinasMama.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedicinasMama
+          path: MedicinasMama.apk
+
+      - name: Publicar para descargar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Medicinas de mamá 1.0.${{ github.run_number }}
+          files: MedicinasMama.apk
+          make_latest: true
+          body: |
+            Descarga **MedicinasMama.apk** desde el teléfono Android y ábrelo para instalar.
+            Si el teléfono pregunta, permite "instalar apps de esta fuente".
+            Para actualizar, instala la versión nueva encima: los datos se conservan.
