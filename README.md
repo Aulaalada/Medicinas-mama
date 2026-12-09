@@ -5,7 +5,7 @@ App para Android que avisa a la hora de cada pastilla (con el nombre y la dosis)
 ## Descargar e instalar
 
 1. En el teléfono Android abre la sección **Releases** de este proyecto y descarga **MedicinasMama.apk**
-   (enlace directo a la última versión: `https://github.com/<usuario>/<proyecto>/releases/latest/download/MedicinasMama.apk`).
+   (enlace directo a la última versión: `https://github.com/Aulaalada/medicinas-mama/releases/latest/download/MedicinasMama.apk`).
 2. Abre el archivo. Si el teléfono lo pide, permite **instalar apps de esta fuente**.
 3. Abre la app, escribe tu nombre, elige un color y toca **Activar alarmas**. Acepta los permisos de **notificaciones** y de **alarmas y recordatorios**.
 4. Toca **Probar alarma** para comprobar que suena con el teléfono bloqueado.
