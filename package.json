@@ -13,6 +13,7 @@
     "@capacitor/local-notifications": "6.1.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "6.2.1"
+    "@capacitor/cli": "6.2.1",
+    "firebase": "^10.14.1"
   }
 }

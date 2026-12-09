@@ -177,6 +177,12 @@ textarea{width:100%;height:140px;font:14px/1.4 ui-monospace,monospace;border-rad
 .ro #add,.ro #addAppt,.ro [data-edit],.ro [data-del],.ro [data-aedit],.ro [data-adel],.ro .med .acts,.ro .appt .acts{display:none}
 .ro #list button[data-k]{pointer-events:none;border-color:var(--line)}
 .ro .appt{grid-template-columns:auto minmax(0,1fr)}
+.code{font-size:clamp(36px,8vw,52px);font-weight:700;letter-spacing:.06em;white-space:nowrap}
+.cloudErr{color:var(--warn);font-weight:700;margin:0}
+.cloudErr:empty{display:none}
+.mem{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.choice{border-top:2px solid var(--line);padding-top:16px;display:grid;gap:10px}
+input[type=email],input[type=password]{width:100%;font-size:18px;min-height:52px;border:2px solid var(--soft);border-radius:12px;padding:8px 12px;background:var(--bg)}
 </style>
 </head>
 <body>
@@ -200,6 +206,7 @@ textarea{width:100%;height:140px;font:14px/1.4 ui-monospace,monospace;border-rad
       <div class="homeFoot">
         <p class="sync" id="sync"></p>
         <p class="status" id="status">Toca «Activar alarmas» arriba para que suene la alarma a la hora de cada pastilla.</p>
+        <button type="button" id="cloudCta" hidden>Guardar en la nube y compartir con la familia</button>
         <button type="button" id="testN" hidden>Probar alarma (suena en 10 segundos)</button>
         <button type="button" id="toProfile">Cambiar nombre o color</button>
       </div>
@@ -303,6 +310,11 @@ textarea{width:100%;height:140px;font:14px/1.4 ui-monospace,monospace;border-rad
       <div class="acts"><button class="main" type="submit" id="pSave">Empezar</button><button class="quiet" type="button" id="pCancel">Cancelar</button></div>
       <p class="note">Tu nombre y tus datos se guardan solo en este teléfono.</p>
     </form>
+    <div class="box" id="cloud" style="margin-top:24px" hidden>
+      <h2 style="margin:0">Cuenta y familia</h2>
+      <div id="cloudBody" style="display:grid;gap:14px"></div>
+      <p class="cloudErr" id="cloudErr" aria-live="polite"></p>
+    </div>
     <div class="box" id="xfer" style="margin-top:24px" hidden>
       <h2 style="margin:0">Pasar mis datos a otro lugar</h2>
       <p class="note">Sirve para llevar las medicinas y citas de la página de Claude a la app del teléfono, o al revés.</p>
@@ -365,7 +377,7 @@ const SAMPLE = [
 ];
 let S = {meds:SAMPLE, sample:true, log:{}, snooze:{}, appts:null, apptSample:true, apptSeen:{}, user:null, theme:'coral'};
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch(e) {}
-let shDoc = null, canWrite = true, lastSh = '', writing = false, again = false, pushT = null;
+let shDoc = null, cloudWrite = null, famCode = null, canWrite = true, lastSh = '', writing = false, again = false, pushT = null;
 const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
 const save = () => { saveLocal(); clearTimeout(pushT); pushT = setTimeout(pushShared, 400); if (typeof queueSchedule === 'function') queueSchedule(); };
 const $ = id => document.getElementById(id);
@@ -481,6 +493,7 @@ function applyTheme(k) {
   r.setProperty('--tint', `light-dark(color-mix(in srgb, ${l} 9%, #fff), color-mix(in srgb, ${d} 30%, #15161c))`);
 }
 function renderHome(now) {
+  if (typeof fbReady !== 'undefined') $('cloudCta').hidden = !fbReady || !!famCode || !(S.user && S.user.name);
   const soon = S.meds.map(m => [m, daysLeft(m, now)]).filter(([m,l]) => l !== null && l >= 1 && l <= 3 && dayKey(now) >= m.start);
   $('ending').textContent = soon.length ? 'Se acaba pronto: ' + soon.map(([m,l]) => m.name + (l === 1 ? ' (hoy es el último día)' : ' (quedan ' + l + ' días)')).join(', ') + '. Hay que conseguir más o preguntar al médico.' : '';
   const h = now.getHours(), name = (S.user && S.user.name) || '';
@@ -807,7 +820,8 @@ function clean(d) {
 }
 let syncMsg = '';
 function setSync(st) {
-  syncMsg = st === 'ok' ? (canWrite ? 'Compartida con la familia: los cambios se ven al momento en el teléfono de cada persona con quien la compartas.' : 'Modo de consulta: puedes ver las medicinas y las citas, pero no cambiarlas.')
+  syncMsg = st === 'ok' && famCode ? 'Guardado en la nube · Familia ' + famCode + ' · los cambios se ven al momento en el teléfono de cada integrante.'
+    : st === 'ok' ? (canWrite ? 'Compartida con la familia: los cambios se ven al momento en el teléfono de cada persona con quien la compartas.' : 'Modo de consulta: puedes ver las medicinas y las citas, pero no cambiarlas.')
     : st === 'slow' ? 'Todavía no se pudo conectar: se muestran los últimos datos guardados en este teléfono.'
     : st === 'empty' ? 'Todavía no hay datos compartidos. Pide a quien administra la app que la abra una vez.'
     : st === 'err' ? 'No se pudo guardar el último cambio para la familia. Revisa tu conexión.' : '';
@@ -815,11 +829,11 @@ function setSync(st) {
 }
 function applyRO() { document.body.classList.toggle('ro', !canWrite); }
 async function pushShared() {
-  if (!shDoc || !canWrite) return;
+  if (!cloudWrite || !canWrite) return;
   const j = JSON.stringify(shPick()); if (j === lastSh) return;
   if (writing) { again = true; return; }
   writing = true;
-  try { await shDoc.set(JSON.parse(j)); lastSh = j; setSync('ok'); }
+  try { await cloudWrite(JSON.parse(j)); lastSh = j; setSync('ok'); }
   catch(e) { if (e && e.code === 'invalid_argument') { canWrite = false; applyRO(); setSync('ok'); } else setSync('err'); }
   writing = false; if (again) { again = false; pushShared(); }
 }
@@ -829,7 +843,7 @@ async function pushShared() {
   if (!db) return;
   try { const u = await window.claude.use('user'); if (u && (await u.can('data.write')) === false) canWrite = false; } catch(e) {}
   applyRO();
-  shDoc = db.doc('familia/datos');
+  shDoc = db.doc('familia/datos'); cloudWrite = d => shDoc.set(d);
   const timer = setTimeout(() => setSync('slow'), 10000);
   let first = true;
   shDoc.onSnapshot(snap => {
@@ -849,6 +863,116 @@ async function pushShared() {
     Object.assign(S, d); lastSh = JSON.stringify(shPick()); saveLocal(); render();
     if (definitive) setSync('ok');
   }, () => { clearTimeout(timer); setSync('err'); });
+})();
+
+// ---- Firebase: cuenta, respaldo y familia (solo fuera de Claude)
+const FB_CONFIG = {apiKey:'AIzaSyAKJBEZG2w5WR8uiI0AvF8Iv8bYpnWlG5M', authDomain:'medicinas-mama.firebaseapp.com', projectId:'medicinas-mama', storageBucket:'medicinas-mama.firebasestorage.app', messagingSenderId:'308294671732', appId:'1:308294671732:web:8bd06c950e738b593ce021'};
+let fbReady = false, fbUser = null, fam = null, famDoc = null, famUnsub = null, cloudBusy = false;
+const loadScript = src => new Promise((ok, ko) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = ko; document.head.appendChild(el); });
+const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const newCode = () => { const r = crypto.getRandomValues(new Uint32Array(6)); let c = ''; for (const x of r) c += ALPH[x % ALPH.length]; return c.slice(0,3) + '-' + c.slice(3); };
+const normCode = v => { const c = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 ? c.slice(0,3) + '-' + c.slice(3) : null; };
+const myName = () => ((S.user && S.user.name) || 'Sin nombre').slice(0, 40);
+const cloudErr = t => { $('cloudErr').textContent = t || ''; };
+function fbErr(e) {
+  const c = (e && e.code) || '';
+  return ({'auth/invalid-email':'Ese correo no es válido.', 'auth/email-already-in-use':'Ya existe una cuenta con ese correo. Toca «Entrar».',
+    'auth/weak-password':'La contraseña debe tener al menos 6 letras o números.', 'auth/invalid-credential':'Correo o contraseña incorrectos.',
+    'auth/wrong-password':'Correo o contraseña incorrectos.', 'auth/user-not-found':'No hay ninguna cuenta con ese correo. Toca «Crear cuenta».',
+    'auth/missing-password':'Escribe la contraseña.', 'auth/too-many-requests':'Demasiados intentos. Espera unos minutos.',
+    'auth/network-request-failed':'Sin conexión a internet. Inténtalo de nuevo.', 'permission-denied':'No tienes permiso. Revisa el código.',
+    'unavailable':'Sin conexión a internet. Inténtalo de nuevo.', 'not-found':'Ese código no existe.'})[c] || ('Algo salió mal (' + (c || 'error') + ').');
+}
+function applyRemote(d) { Object.assign(S, clean(d || {})); lastSh = JSON.stringify(shPick()); saveLocal(); render(); queueSchedule(); }
+function backupLocal() { try { localStorage.setItem(KEY + '-respaldo', JSON.stringify(shPick())); } catch(e) {} }
+function closeFamily() { if (famUnsub) famUnsub(); famUnsub = null; famDoc = null; fam = null; famCode = null; cloudWrite = null; }
+function openFamily(code) {
+  closeFamily();
+  famCode = code; famDoc = firebase.firestore().doc('familias/' + code);
+  return new Promise(res => {
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    famUnsub = famDoc.onSnapshot(snap => {
+      if (snap.metadata.hasPendingWrites) return;
+      if (!snap.exists) { closeFamily(); cloudErr('Esa familia ya no existe.'); renderCloud(); fin(); return; }
+      fam = snap.data();
+      applyRemote(fam.data);
+      cloudWrite = d => famDoc.update({data:d, updatedAt:firebase.firestore.FieldValue.serverTimestamp(), updatedBy:fbUser.uid});
+      setSync('ok'); renderCloud(); fin();
+    }, e => { closeFamily(); cloudErr('No se pudo abrir la familia: ' + fbErr(e)); setSync(''); renderCloud(); fin(); });
+  });
+}
+function renderCloud() {
+  if (!fbReady) return;
+  const b = $('cloudBody');
+  $('cloudCta').hidden = !!famCode || !(S.user && S.user.name);
+  if (!fbUser) {
+    b.innerHTML = `<p style="margin:0">Crea una cuenta para guardar las medicinas y citas en la nube. Así no se pierden si cambias de teléfono, y tus hijos pueden verlas en el suyo.</p>
+      <div><label for="cEmail">Correo</label><input type="email" id="cEmail" autocomplete="email" inputmode="email" placeholder="nombre@correo.com"></div>
+      <div><label for="cPass">Contraseña (mínimo 6)</label><input type="password" id="cPass" autocomplete="current-password"></div>
+      <div class="acts"><button class="main" type="button" data-act="in">Entrar</button><button class="quiet" type="button" data-act="up">Crear cuenta</button></div>
+      <button class="quiet" type="button" data-act="reset" style="justify-self:start">Olvidé mi contraseña</button>`;
+    return;
+  }
+  const who = `<p style="margin:0">Cuenta: <b>${esc(fbUser.email || '')}</b></p>`;
+  if (!famCode) {
+    b.innerHTML = who + `<div class="choice"><b>¿Eres quien toma las medicinas?</b><span class="note">Se suben tus medicinas y citas de este teléfono y recibes un código para tus hijos.</span><button class="main" type="button" data-act="create" style="justify-self:start">Crear mi familia</button></div>
+      <div class="choice"><b>¿Te dieron un código?</b><span class="note">Escríbelo para ver las medicinas y citas de tu familia. Lo que haya en este teléfono se reemplaza.</span>
+      <div><label for="cCode">Código familiar</label><input type="text" id="cCode" autocomplete="off" autocapitalize="characters" placeholder="Ej. K7P-4QX" maxlength="9"></div>
+      <button class="main" type="button" data-act="join" style="justify-self:start">Unirme</button></div>
+      <button class="quiet" type="button" data-act="out" style="justify-self:start">Cerrar sesión</button>`;
+    return;
+  }
+  const mem = fam && fam.members ? Object.entries(fam.members) : [];
+  b.innerHTML = who + `<div><div class="note">Código de tu familia</div><div class="code">${esc(famCode)}</div></div>
+    <p style="margin:0">Comparte este código con tus hijos: instalan la app, crean su cuenta y lo escriben en esta sección.</p>
+    <div><div class="note" style="margin-bottom:6px">Integrantes</div><ul class="mem">${mem.map(([id,n]) => `<li class="chip">${esc(typeof n === 'string' ? n : 'Sin nombre')}${fam.owner === id ? ' (administra)' : ''}${id === fbUser.uid ? ' · tú' : ''}</li>`).join('')}</ul></div>
+    <div class="acts"><button class="quiet" type="button" data-act="copy">Copiar código</button><button class="quiet" type="button" data-act="out">Cerrar sesión</button></div>`;
+}
+async function cloudAction(act) {
+  if (cloudBusy) return; cloudBusy = true; cloudErr('');
+  const auth = firebase.auth(), fs = firebase.firestore(), now = firebase.firestore.FieldValue.serverTimestamp();
+  try {
+    if (act === 'in' || act === 'up') {
+      const em = $('cEmail').value.trim(), pw = $('cPass').value;
+      if (act === 'in') await auth.signInWithEmailAndPassword(em, pw); else await auth.createUserWithEmailAndPassword(em, pw);
+    } else if (act === 'reset') {
+      const em = $('cEmail').value.trim(); if (!em) { cloudErr('Escribe tu correo arriba y vuelve a tocar.'); return; }
+      await auth.sendPasswordResetEmail(em); cloudErr('Te enviamos un correo para cambiar la contraseña.');
+    } else if (act === 'create') {
+      const code = newCode(), uid = fbUser.uid;
+      await fs.doc('familias/' + code).set({owner:uid, members:{[uid]:myName()}, data:shPick(), createdAt:now, updatedAt:now, updatedBy:uid});
+      await fs.doc('usuarios/' + uid).set({familia:code});
+      await openFamily(code);
+    } else if (act === 'join') {
+      const code = normCode($('cCode').value); if (!code) { cloudErr('El código tiene 6 letras o números, por ejemplo K7P-4QX.'); return; }
+      const uid = fbUser.uid;
+      try { await fs.doc('familias/' + code).update({['members.' + uid]: myName()}); }
+      catch(e) { cloudErr(e && (e.code === 'permission-denied' || e.code === 'not-found') ? 'No encontré ese código. Revísalo con quien te lo dio.' : fbErr(e)); return; }
+      backupLocal();
+      await fs.doc('usuarios/' + uid).set({familia:code});
+      await openFamily(code);
+    } else if (act === 'copy') {
+      try { await navigator.clipboard.writeText(famCode); cloudErr('Código copiado.'); } catch(e) { cloudErr('Código: ' + famCode); }
+    } else if (act === 'out') { closeFamily(); await auth.signOut(); setSync(''); }
+  } catch(e) { cloudErr(fbErr(e)); }
+  finally { cloudBusy = false; renderCloud(); }
+}
+$('cloud').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b) cloudAction(b.dataset.act); });
+$('cloudCta').onclick = () => { go('perfil'); setTimeout(() => $('cloud').scrollIntoView({block:'start', behavior:'smooth'}), 100); };
+(async () => {
+  if (window.claude && window.claude.use) return;
+  try { for (const f of ['app', 'auth', 'firestore']) await loadScript('vendor/firebase-' + f + '-compat.js'); } catch(e) { return; }
+  if (!window.firebase) return;
+  try { firebase.initializeApp(FB_CONFIG); firebase.auth().languageCode = 'es'; } catch(e) { return; }
+  fbReady = true; $('cloud').hidden = false; renderCloud();
+  firebase.auth().onAuthStateChanged(async u => {
+    fbUser = u; closeFamily();
+    if (u) {
+      try { const snap = await firebase.firestore().doc('usuarios/' + u.uid).get(); const c = snap.exists && snap.data().familia; if (c) await openFamily(c); }
+      catch(e) { cloudErr('No se pudo leer tu cuenta: ' + fbErr(e)); }
+    }
+    renderCloud();
+  });
 })();
 
 // ---- calendar export

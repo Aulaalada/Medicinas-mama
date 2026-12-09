@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Cada persona solo lee y escribe su propia ficha (a qué familia pertenece).
+    match /usuarios/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Una familia: solo sus integrantes pueden verla y cambiar las medicinas y citas.
+    match /familias/{code} {
+      function signedIn() { return request.auth != null; }
+      function isMember() { return signedIn() && request.auth.uid in resource.data.members; }
+      function isOwner() { return signedIn() && resource.data.owner == request.auth.uid; }
+
+      allow read: if isMember();
+
+      // Crear una familia nueva: quien la crea es la dueña y la única integrante.
+      allow create: if signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.members.keys().hasOnly([request.auth.uid]);
+
+      allow update: if
+        // Integrantes: cambian los datos, pero no la lista de integrantes ni la dueña.
+        (isMember()
+          && request.resource.data.owner == resource.data.owner
+          && request.resource.data.members == resource.data.members)
+        // La dueña puede cambiar todo (por ejemplo, quitar a alguien).
+        || isOwner()
+        // Unirse con el código: solo agregarse a sí mismo, con su nombre.
+        || (signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.members[request.auth.uid] is string
+          && request.resource.data.members[request.auth.uid].size() <= 40);
+
+      allow delete: if isOwner();
+    }
+  }
+}
