@@ -323,17 +323,17 @@ input[type=email],input[type=password]{width:100%;font-size:18px;min-height:52px
       <div class="acts"><button class="main" type="submit" id="pSave">Empezar</button><button class="quiet" type="button" id="pCancel">Cancelar</button></div>
       <p class="note">Tu nombre y tus datos se guardan solo en este teléfono.</p>
     </form>
-    <div class="box" id="cloud" style="margin-top:24px" hidden>
-      <h2 style="margin:0">Cuenta y familia</h2>
-      <div id="cloudBody" style="display:grid;gap:14px"></div>
-      <p class="cloudErr" id="cloudErr" aria-live="polite"></p>
-    </div>
     <div class="box" id="alarmBox" style="margin-top:24px" hidden>
       <h2 style="margin:0">Alarmas en este teléfono</h2>
       <label class="chk"><input type="checkbox" id="alFam"> Medicinas y citas de mamá</label>
       <label class="chk"><input type="checkbox" id="alMio"> Mis medicinas y citas</label>
       <p class="note">Quita la marca si no quieres que en este teléfono suenen esas alarmas. Las listas se siguen viendo igual.</p>
       <div id="toneBox" hidden><label>Tono de las alarmas</label><div class="tones" id="tones"></div><p class="note" id="toneMsg" aria-live="polite"></p></div>
+    </div>
+    <div class="box" id="cloud" style="margin-top:24px" hidden>
+      <h2 style="margin:0">Cuenta y familia</h2>
+      <div id="cloudBody" style="display:grid;gap:14px"></div>
+      <p class="cloudErr" id="cloudErr" aria-live="polite"></p>
     </div>
     <div class="box" id="xfer" style="margin-top:24px" hidden>
       <h2 style="margin:0">Pasar mis datos a otro lugar</h2>
@@ -344,6 +344,7 @@ input[type=email],input[type=password]{width:100%;font-size:18px;min-height:52px
       <button class="main" type="button" id="xLoad">Cargar estos datos</button>
       <p class="note" id="xMsg" aria-live="polite"></p>
     </div>
+    <p class="note" id="ver" style="margin-top:16px"></p>
   </div>
 </section>
 
@@ -845,6 +846,7 @@ if (LN) (async () => {
     $('testN').textContent = 'Listo: bloquea el teléfono y espera 10 segundos';
   };
   const App = CAP.Plugins.App;
+  if (App && App.getInfo) App.getInfo().then(i => { $('ver').textContent = 'Versión de la app: ' + i.version; }).catch(() => {});
   if (App) App.addListener('backButton', () => { if (curView && curView !== 'inicio' && S.user && S.user.name) go('inicio'); else App.exitApp(); });
 })();
 function setArmed(on) {
