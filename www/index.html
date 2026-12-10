@@ -689,7 +689,7 @@ $('list').addEventListener('click', e => {
 });
 
 // ---- alarm
-const TONES = {campanitas:'Campanitas', marimba:'Marimba', alarma:'Alarma clara (más fuerte)'};
+const TONES = {voz:'Mi voz: «Ma, tómese la pastilla»', campanitas:'Campanitas', marimba:'Marimba', alarma:'Alarma clara (más fuerte)'};
 if (!TONES[S.tone]) S.tone = 'campanitas';
 const HAS_FILES = !(window.claude && window.claude.use);
 let toneAudio = null;
@@ -723,6 +723,7 @@ function beep() {
   try { navigator.vibrate && navigator.vibrate([400,150,400]); } catch(e) {}
 }
 function speak(list) {
+  if (S.tone === 'voz' && toneAudio) return;
   try {
     if (!window.speechSynthesis) return;
     const txt = 'Hora de tomar ' + list.map(x => x.m.name + ', ' + x.m.dose).join('. Y también ');
