@@ -190,6 +190,9 @@ input[type=email],input[type=password]{width:100%;font-size:18px;min-height:52px
 .seg button{border:0;background:transparent;color:#fff;min-height:48px;border-radius:12px;padding:8px 16px}
 .seg button[aria-selected=true]{background:#fff;color:var(--deep)}
 .scope{margin:-8px 0 0;font-size:17px;font-weight:700;opacity:.95}
+.tones{display:grid;gap:8px}
+.tone{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:2px solid var(--line);border-radius:14px;padding:6px 10px}
+.tone .chk{flex:1 1 180px}
 </style>
 </head>
 <body>
@@ -330,6 +333,7 @@ input[type=email],input[type=password]{width:100%;font-size:18px;min-height:52px
       <label class="chk"><input type="checkbox" id="alFam"> Medicinas y citas de mamá</label>
       <label class="chk"><input type="checkbox" id="alMio"> Mis medicinas y citas</label>
       <p class="note">Quita la marca si no quieres que en este teléfono suenen esas alarmas. Las listas se siguen viendo igual.</p>
+      <div id="toneBox" hidden><label>Tono de las alarmas</label><div class="tones" id="tones"></div><p class="note" id="toneMsg" aria-live="polite"></p></div>
     </div>
     <div class="box" id="xfer" style="margin-top:24px" hidden>
       <h2 style="margin:0">Pasar mis datos a otro lugar</h2>
@@ -557,7 +561,7 @@ function route() {
   for (const k in VIEWS) $('v-'+k).hidden = k !== v;
   $('calSec').hidden = NATIVE || !(v === 'medicamentos' || v === 'citas');
   $('xfer').hidden = !(S.user && S.user.name); $('alarmBox').hidden = $('xfer').hidden;
-  $('alFam').checked = S.alarmFam !== false; $('alMio').checked = S.alarmMio !== false;
+  renderTones(); $('alFam').checked = S.alarmFam !== false; $('alMio').checked = S.alarmMio !== false;
   $('back').hidden = v === 'inicio' || !named;
   $('barTitle').textContent = v === 'inicio' ? (S.cur === 'mio' ? 'Mis medicinas' : 'Medicinas de mamá') : !named ? 'Medicinas de mamá' : VIEWS[v];
   $('barTitle').classList.toggle('sub', v !== 'inicio' && !!named);
@@ -684,7 +688,29 @@ $('list').addEventListener('click', e => {
 });
 
 // ---- alarm
+const TONES = {campanitas:'Campanitas', marimba:'Marimba', alarma:'Alarma clara (más fuerte)'};
+if (!TONES[S.tone]) S.tone = 'campanitas';
+const HAS_FILES = !(window.claude && window.claude.use);
+let toneAudio = null;
+const toneFile = k => 'sounds/tono_' + k + '.wav';
+function loadTone() { if (!HAS_FILES) return; try { toneAudio = new Audio(toneFile(S.tone)); toneAudio.preload = 'auto'; } catch(e) { toneAudio = null; } }
+loadTone();
+function renderTones() {
+  if (!HAS_FILES) return;
+  $('toneBox').hidden = false;
+  $('tones').innerHTML = Object.entries(TONES).map(([k,n]) => `<div class="tone"><label class="chk"><input type="radio" name="tone" value="${k}" ${k===S.tone?'checked':''}> ${n}</label><button class="quiet" type="button" data-play="${k}">Escuchar</button></div>`).join('');
+}
+$('tones').addEventListener('click', e => {
+  const b = e.target.closest('button[data-play]'); if (!b) return;
+  try { const a = new Audio(toneFile(b.dataset.play)); a.play().catch(() => { $('toneMsg').textContent = 'No se pudo reproducir. Sube el volumen e inténtalo otra vez.'; }); } catch(err) {}
+});
+$('tones').addEventListener('change', e => {
+  if (e.target.name !== 'tone' || !TONES[e.target.value]) return;
+  S.tone = e.target.value; saveLocal(); loadTone(); queueSchedule();
+  $('toneMsg').textContent = 'Listo: las próximas alarmas sonarán con «' + TONES[S.tone] + '».';
+});
 function beep() {
+  if (toneAudio) { try { toneAudio.currentTime = 0; const pr = toneAudio.play(); if (pr) pr.catch(() => { toneAudio = null; }); try { navigator.vibrate && navigator.vibrate([400,150,400]); } catch(e) {} return; } catch(e) {} }
   if (!actx) return;
   const t0 = actx.currentTime;
   [0,.3,.6].forEach((o,i) => {
@@ -711,7 +737,7 @@ function showAlarm(list, t) {
   $('aList').innerHTML = list.map(x => `<div class="card"><div class="prow">${pill(x.m.color,72)}<div><div class="pname">${esc(x.m.name)}</div><div class="pdose">${esc(x.m.dose)}</div></div></div></div>`).join('');
   $('alarm').classList.add('show'); $('aYes').focus();
   clearInterval(beepTimer); beep(); let n = 0;
-  beepTimer = setInterval(() => { beep(); if (++n % 6 === 3) speak(list); }, 2500);
+  beepTimer = setInterval(() => { beep(); if (++n % 4 === 2) speak(list); }, 4000);
   setTimeout(() => speak(list), 1200);
   try { if (window.Notification && Notification.permission === 'granted') new Notification('Hora de tomar: ' + list.map(x => x.m.name).join(', '), {body:list.map(x => x.m.name+' — '+x.m.dose).join('\n'), tag:'med', requireInteraction:true}); } catch(e) {}
 }
@@ -726,7 +752,7 @@ function showApptAlarm(a, stage) {
   const txt = 'Recordatorio. ' + day + ' tienes ' + (a.kind === 'examen' ? 'examen: ' : 'cita: ') + a.title + ', a las ' + fmt(a.time) + (a.notes ? '. ' + a.notes : '');
   const say = () => { try { const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-MX'; u.rate = .9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch(e) {} };
   clearInterval(beepTimer); beep(); let n = 0;
-  beepTimer = setInterval(() => { beep(); if (++n % 8 === 4) say(); }, 2500);
+  beepTimer = setInterval(() => { beep(); if (++n % 5 === 3) say(); }, 4000);
   setTimeout(say, 1200);
   try { if (window.Notification && Notification.permission === 'granted') new Notification(day + ': ' + a.title + ' a las ' + fmt(a.time), {body:[a.place, a.notes].filter(Boolean).join('\n'), tag:'cita', requireInteraction:true}); } catch(e) {}
 }
@@ -785,7 +811,7 @@ async function scheduleAll() {
     }
     }
     list.sort((a,b) => a.at - b.at);
-    const notifications = list.slice(0, 400).map((n,i) => ({id:i+1, title:n.title, body:n.body, largeBody:n.body, schedule:{at:n.at, allowWhileIdle:true}, channelId:'alarmas', actionTypeId:n.actionTypeId, smallIcon:'ic_stat_pill', extra:n.extra}));
+    const notifications = list.slice(0, 400).map((n,i) => ({id:i+1, title:n.title, body:n.body, largeBody:n.body, schedule:{at:n.at, allowWhileIdle:true}, channelId:'med_' + S.tone, sound:'tono_' + S.tone + '.wav', actionTypeId:n.actionTypeId, smallIcon:'ic_stat_pill', extra:n.extra}));
     if (notifications.length) await LN.schedule({notifications});
   } catch(e) { console.error('scheduleAll', e); }
 }
@@ -800,12 +826,13 @@ async function askNative() {
 }
 if (LN) (async () => {
   try {
-    await LN.createChannel({id:'alarmas', name:'Alarmas de medicinas', description:'Avisos para tomar pastillas y de citas', importance:5, visibility:1, vibration:true, lights:true});
+    for (const [k,n] of Object.entries(TONES)) await LN.createChannel({id:'med_' + k, name:'Alarmas · ' + n, description:'Avisos para tomar pastillas y de citas', importance:5, visibility:1, vibration:true, lights:true, sound:'tono_' + k + '.wav'});
+    try { await LN.deleteChannel({id:'alarmas'}); } catch(e) {}
     await LN.registerActionTypes({types:[{id:'toma', actions:[{id:'tomada', title:'Ya me la tomé'},{id:'despues', title:'En 10 minutos'}]}, {id:'cita', actions:[{id:'ok', title:'Entendido'}]}]});
     LN.addListener('localNotificationActionPerformed', a => {
       const n = a.notification || {}, ex = n.extra || {};
       if (a.actionId === 'tomada' && ex.k && ex.day) { const t = new Date(), L = ds(ex.p === 'mio' ? 'mio' : 'familia').log; L[ex.day] = L[ex.day] || {}; L[ex.day][ex.k] = pad(t.getHours())+':'+pad(t.getMinutes()); save(); render(); }
-      else if (a.actionId === 'despues') LN.schedule({notifications:[{id:900000 + Math.floor(Math.random()*90000), title:n.title, body:n.body, schedule:{at:new Date(Date.now()+10*60e3), allowWhileIdle:true}, channelId:'alarmas', actionTypeId:'toma', smallIcon:'ic_stat_pill', extra:ex}]});
+      else if (a.actionId === 'despues') LN.schedule({notifications:[{id:900000 + Math.floor(Math.random()*90000), title:n.title, body:n.body, schedule:{at:new Date(Date.now()+10*60e3), allowWhileIdle:true}, channelId:'med_' + S.tone, sound:'tono_' + S.tone + '.wav', actionTypeId:'toma', smallIcon:'ic_stat_pill', extra:ex}]});
     });
     const p = await LN.checkPermissions();
     if (p.display === 'granted') { setArmed(true); scheduleAll(); }
@@ -814,7 +841,7 @@ if (LN) (async () => {
   $('testN').onclick = async () => {
     if (!(await askNative())) return;
     const m = S.meds[0] || {name:'Pastilla de prueba', dose:'1 tableta'};
-    await LN.schedule({notifications:[{id:999999, title:'Hora de tomar: ' + m.name, body:'Dosis: ' + m.dose + ' (prueba)', schedule:{at:new Date(Date.now()+10000), allowWhileIdle:true}, channelId:'alarmas', actionTypeId:'toma', smallIcon:'ic_stat_pill', extra:{}}]});
+    await LN.schedule({notifications:[{id:999999, title:'Hora de tomar: ' + m.name, body:'Dosis: ' + m.dose + ' (prueba)', schedule:{at:new Date(Date.now()+10000), allowWhileIdle:true}, channelId:'med_' + S.tone, sound:'tono_' + S.tone + '.wav', actionTypeId:'toma', smallIcon:'ic_stat_pill', extra:{}}]});
     $('testN').textContent = 'Listo: bloquea el teléfono y espera 10 segundos';
   };
   const App = CAP.Plugins.App;

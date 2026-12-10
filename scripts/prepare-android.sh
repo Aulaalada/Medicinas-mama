@@ -6,6 +6,8 @@ cp -r resources/android/mipmap-* "$RES"/
 rm -rf "$RES"/mipmap-anydpi-v26
 mkdir -p "$RES"/drawable
 cp resources/android/drawable/ic_stat_pill.xml "$RES"/drawable/
+mkdir -p "$RES"/raw
+cp resources/android/raw/*.wav "$RES"/raw/
 
 MANIFEST=android/app/src/main/AndroidManifest.xml
 for perm in POST_NOTIFICATIONS SCHEDULE_EXACT_ALARM RECEIVE_BOOT_COMPLETED VIBRATE WAKE_LOCK; do
