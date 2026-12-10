@@ -35,17 +35,20 @@ jobs:
       - name: Preparar proyecto Android
         run: npm run android:prepare
 
-      - name: Usar siempre la misma firma (para poder actualizar sin borrar datos)
-        run: |
-          mkdir -p ~/.android
-          cp keystore/debug.keystore ~/.android/debug.keystore
+      - name: Comprobar la firma fija
+        run: keytool -list -v -keystore keystore/debug.keystore -storepass android | grep SHA256
 
       - name: Armar el APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Renombrar
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MedicinasMama.apk
+      - name: Renombrar y verificar que la firma es la fija
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk MedicinasMama.apk
+          ESPERADA=$(keytool -list -v -keystore keystore/debug.keystore -storepass android | grep SHA256 | head -1 | awk '{print $2}')
+          REAL=$(keytool -printcert -jarfile MedicinasMama.apk | grep SHA256 | head -1 | awk '{print $2}')
+          echo "Esperada: $ESPERADA"; echo "Real:     $REAL"
+          test "$ESPERADA" = "$REAL"
 
       - uses: actions/upload-artifact@v4
         with:

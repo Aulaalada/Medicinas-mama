@@ -15,6 +15,26 @@ for perm in POST_NOTIFICATIONS SCHEDULE_EXACT_ALARM RECEIVE_BOOT_COMPLETED VIBRA
     sed -i "s|</manifest>|    <uses-permission android:name=\"android.permission.$perm\" />\n</manifest>|" "$MANIFEST"
 done
 
+# Firma fija: todas las versiones usan la misma llave para poder instalarse encima.
+cat >> android/app/build.gradle <<'GRADLE'
+
+android {
+    signingConfigs {
+        debug {
+            storeFile file("${rootDir}/../keystore/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+GRADLE
+
 RUN="${GITHUB_RUN_NUMBER:-1}"
 sed -i "s/versionCode [0-9]\+/versionCode $RUN/; s/versionName \"[^\"]*\"/versionName \"1.0.$RUN\"/" android/app/build.gradle
 echo "Android listo: versión 1.0.$RUN"
