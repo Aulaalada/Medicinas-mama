@@ -210,6 +210,11 @@ select{width:100%;font-size:18px;min-height:52px;border:2px solid var(--soft);bo
 .prev:empty{display:none}
 .prev b{font-size:19px}
 body.lock{overflow:hidden}
+.lockRow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:2px solid var(--line);padding-top:12px}
+.lockRow b{font-size:19px}.lockRow .ok{color:#1d7a3a}.lockRow .no{color:#b3261e}
+.lockWarn{background:#fff3cd;color:#5c4300;border:2px solid #e6c34d;border-radius:14px;padding:12px 14px;display:grid;gap:10px;text-align:left}
+.lockWarn[hidden]{display:none}
+#lockBox{display:grid;gap:12px}#lockBox[hidden]{display:none}
 @media (max-width:520px){.row2.st{grid-template-columns:1fr}}
 </style>
 </head>
@@ -235,6 +240,7 @@ body.lock{overflow:hidden}
       <div class="homeFoot">
         <p class="sync" id="sync"></p>
         <p class="status" id="status">Toca «Activar alarmas» arriba para que suene la alarma a la hora de cada pastilla.</p>
+        <div class="lockWarn" id="lockWarn" hidden><span>⚠️ El teléfono puede retrasar las alarmas cuando está bloqueado. Toca aquí para arreglarlo.</span><button type="button" class="main" id="lockFix">Arreglar ahora</button></div>
         <button type="button" id="cloudCta" hidden>Guardar en la nube y compartir con la familia</button>
         <button type="button" id="testN" hidden>Probar alarma (suena en 10 segundos)</button>
         <button type="button" id="toProfile">Cambiar nombre o color</button>
@@ -362,6 +368,13 @@ body.lock{overflow:hidden}
       <label class="chk"><input type="checkbox" id="alFam"> Medicinas y citas de mamá</label>
       <label class="chk"><input type="checkbox" id="alMio"> Mis medicinas y citas</label>
       <p class="note">Quita la marca si no quieres que en este teléfono suenen esas alarmas. Las listas se siguen viendo igual.</p>
+      <div id="lockBox" hidden>
+        <label style="margin-top:6px">¿Suenan con el teléfono bloqueado?</label>
+        <div class="lockRow"><span><b>Alarmas a la hora exacta</b><br><span id="lkEx"></span></span><button type="button" class="quiet" id="lkExBtn" hidden>Activar</button></div>
+        <div class="lockRow"><span><b>Ahorro de batería</b><br><span id="lkBat"></span></span><button type="button" class="quiet" id="lkBatBtn" hidden>Quitar ahorro</button></div>
+        <p class="note" id="lkNote"></p>
+        <button type="button" class="quiet" id="lkApp">Abrir ajustes de la app</button>
+      </div>
       <div id="toneBox" hidden><label>Tono de las alarmas</label><div class="tones" id="tones"></div><p class="note" id="toneMsg" aria-live="polite"></p></div>
     </div>
     <div class="box" id="cloud" style="margin-top:24px" hidden>
@@ -961,6 +974,42 @@ if (LN) (async () => {
   if (App && App.getInfo) App.getInfo().then(i => { $('ver').textContent = 'Versión de la app: ' + i.version; }).catch(() => {});
   if (App) App.addListener('backButton', () => { if (curView && curView !== 'inicio' && S.user && S.user.name) go('inicio'); else App.exitApp(); });
 })();
+const AJ = NATIVE && CAP.Plugins ? CAP.Plugins.Ajustes : null;
+const MARCA_TIP = {samsung:'En Samsung: Ajustes › Batería › Límites de uso en segundo plano: saca «Medicinas de mamá» de «Aplicaciones en suspensión» y «en suspensión profunda».',
+  xiaomi:'En Xiaomi: Ajustes › Apps › Medicinas de mamá: activa «Inicio automático» y en «Ahorro de batería» elige «Sin restricciones».',
+  redmi:'En Xiaomi/Redmi: Ajustes › Apps › Medicinas de mamá: activa «Inicio automático» y en «Ahorro de batería» elige «Sin restricciones».',
+  huawei:'En Huawei: Ajustes › Batería › Inicio de aplicaciones: pon «Medicinas de mamá» en «Gestionar manualmente» y activa todo.',
+  honor:'En Honor: Ajustes › Batería › Inicio de aplicaciones: pon «Medicinas de mamá» en «Gestionar manualmente» y activa todo.',
+  oppo:'En Oppo: Ajustes › Batería › Medicinas de mamá: permite «Actividad en segundo plano» e «Inicio automático».',
+  realme:'En Realme: Ajustes › Batería › Medicinas de mamá: permite «Actividad en segundo plano» e «Inicio automático».',
+  vivo:'En Vivo: Ajustes › Batería › Consumo en segundo plano: permite «Medicinas de mamá».',
+  motorola:'En Motorola: Ajustes › Apps › Medicinas de mamá › Batería: elige «Sin restricciones».'};
+async function lockCheck(auto) {
+  if (!AJ) return null;
+  try {
+    const e = await AJ.estado();
+    $('lockBox').hidden = false;
+    $('lkEx').innerHTML = e.exactas ? '<span class="ok">✓ Activado</span>' : '<span class="no">✗ Desactivado: las alarmas se retrasan</span>';
+    $('lkExBtn').hidden = e.exactas;
+    $('lkBat').innerHTML = e.bateria ? '<span class="ok">✓ Sin restricción</span>' : '<span class="no">✗ El teléfono puede dormir la app</span>';
+    $('lkBatBtn').hidden = e.bateria;
+    const tip = MARCA_TIP[String(e.marca || '').toLowerCase()];
+    $('lkNote').textContent = (tip ? tip + ' ' : '') + 'Para probar: toca «Probar alarma» en Inicio, bloquea el teléfono y espera 10 segundos.';
+    const bad = !e.exactas || !e.bateria;
+    $('lockWarn').hidden = !(bad && armed);
+    if (auto && bad && armed && !S.lockAsked) { S.lockAsked = true; save(); if (!e.exactas) await AJ.pedirExactas(); else await AJ.pedirBateria(); }
+    return e;
+  } catch(err) { console.error('lockCheck', err); return null; }
+}
+if (AJ) {
+  $('lkExBtn').onclick = () => AJ.pedirExactas();
+  $('lkBatBtn').onclick = () => AJ.pedirBateria();
+  $('lkApp').onclick = () => AJ.abrirApp();
+  $('lockFix').onclick = async () => { const e = await lockCheck(); if (!e) return; if (!e.exactas) AJ.pedirExactas(); else if (!e.bateria) AJ.pedirBateria(); };
+  const App2 = CAP.Plugins.App;
+  if (App2) App2.addListener('appStateChange', st => { if (st.isActive) { lockCheck(); if (armed && LN) scheduleAll(); } });
+  setTimeout(() => lockCheck(true), 2500);
+}
 function setArmed(on) {
   armed = on;
   $('arm').classList.toggle('on', on);
@@ -971,7 +1020,7 @@ function setArmed(on) {
 $('arm').onclick = async () => {
   if (LN) {
     if (armed) { setArmed(false); try { const p = await LN.getPending(); if (p.notifications.length) await LN.cancel({notifications:p.notifications.map(n => ({id:n.id}))}); } catch(e) {} return; }
-    if (await askNative()) { setArmed(true); scheduleAll(); }
+    if (await askNative()) { setArmed(true); scheduleAll(); lockCheck(true); }
     try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); await actx.resume(); } catch(e) {}
     return;
   }
